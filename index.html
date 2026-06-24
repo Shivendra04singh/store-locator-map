@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nearby Store Map</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08111d;
+      --panel: rgba(10, 19, 33, 0.92);
+      --panel-2: rgba(15, 24, 43, 0.96);
+      --line: rgba(148, 163, 184, 0.15);
+      --text: #e5eefb;
+      --muted: #9aaecb;
+      --accent: #67d5ff;
+      --accent-2: #5b8cff;
+      --good: #4ade80;
+      --warn: #fbbf24;
+      --shadow: 0 28px 80px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background:
+        radial-gradient(circle at top, rgba(103, 213, 255, 0.12), transparent 28%),
+        linear-gradient(180deg, #09111d 0%, var(--bg) 100%);
+      color: var(--text);
+      font-family: Inter, Arial, sans-serif;
+    }
+
+    body {
+      overflow: hidden;
+    }
+
+    .app {
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(7, 15, 27, 0.88);
+      backdrop-filter: blur(14px);
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .brand strong {
+      font-size: 1.05rem;
+      letter-spacing: 0.01em;
+    }
+
+    .brand span,
+    .status {
+      color: var(--muted);
+      font-size: 0.92rem;
+      line-height: 1.4;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 42px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      text-decoration: none;
+      cursor: pointer;
+      font-weight: 600;
+      transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+    }
+
+    .button:hover {
+      transform: translateY(-1px);
+    }
+
+    .button.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+    }
+
+    .button.secondary {
+      border-color: var(--line);
+      background: rgba(15, 24, 43, 0.68);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      min-height: 0;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .sidebar {
+      border-left: 1px solid var(--line);
+      background: rgba(8, 15, 27, 0.92);
+      backdrop-filter: blur(12px);
+      overflow: auto;
+      padding: 18px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: linear-gradient(180deg, var(--panel), rgba(8, 15, 27, 0.98));
+      box-shadow: var(--shadow);
+      padding: 18px;
+    }
+
+    .card h2,
+    .card h3 {
+      margin: 0 0 10px;
+      line-height: 1.2;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.7;
+      font-size: 0.96rem;
+    }
+
+    .details {
+      display: grid;
+      gap: 10px;
+    }
+
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+      padding-top: 10px;
+    }
+
+    .detail-row span:first-child {
+      color: var(--muted);
+    }
+
+    .detail-row span:last-child {
+      text-align: right;
+      font-weight: 600;
+    }
+
+    .search-list {
+      display: grid;
+      gap: 10px;
+      max-height: 42vh;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .store-item {
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(15, 24, 43, 0.8);
+      border-radius: 16px;
+      padding: 14px;
+      cursor: pointer;
+      transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+
+    .store-item:hover {
+      transform: translateY(-1px);
+      border-color: rgba(103, 213, 255, 0.4);
+    }
+
+    .store-item.active {
+      border-color: rgba(103, 213, 255, 0.65);
+      box-shadow: 0 0 0 1px rgba(103, 213, 255, 0.12) inset;
+    }
+
+    .store-item h4 {
+      margin: 0 0 6px;
+      font-size: 0.98rem;
+    }
+
+    .store-item .meta {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .chip {
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: rgba(103, 213, 255, 0.08);
+      border: 1px solid rgba(103, 213, 255, 0.18);
+      color: #d7f3ff;
+      font-size: 0.86rem;
+    }
+
+    .status {
+      padding: 11px 14px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      border-radius: 14px;
+      background: rgba(15, 24, 43, 0.7);
+    }
+
+    .status.good { color: #bbf7d0; }
+    .status.warn { color: #fde68a; }
+
+    .footer-note {
+      color: #8094b2;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    .leaflet-popup-content-wrapper {
+      background: #0b1425;
+      color: var(--text);
+      border-radius: 16px;
+      border: 1px solid var(--line);
+    }
+
+    .leaflet-popup-tip {
+      background: #0b1425;
+    }
+
+    .popup-title {
+      margin: 0 0 6px;
+      font-weight: 700;
+      font-size: 1rem;
+    }
+
+    .popup-meta {
+      margin: 0 0 12px;
+      color: var(--muted);
+      line-height: 1.5;
+      font-size: 0.92rem;
+    }
+
+    .popup-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .popup-actions a {
+      text-decoration: none;
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(7, 15, 27, 0.75) !important;
+      color: var(--muted) !important;
+    }
+
+    @media (max-width: 980px) {
+      body {
+        overflow: auto;
+      }
+
+      .app {
+        height: auto;
+      }
+
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      #map {
+        height: 60vh;
+      }
+
+      .sidebar {
+        border-left: 0;
+        border-top: 1px solid var(--line);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <strong>Nearby Store Map</strong>
+        <span>Find stores within 5 km of the user and open directions instantly.</span>
+      </div>
+      <div class="toolbar">
+        <button class="button secondary" id="useDemoBtn">Use demo location</button>
+        <button class="button primary" id="locateBtn">Use my location</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <div id="map"></div>
+
+      <aside class="sidebar">
+        <div class="card">
+          <h2>Live status</h2>
+          <p id="statusText" class="status">Waiting for a location so we can load nearby stores.</p>
+          <div class="chips" id="summaryChips"></div>
+        </div>
+
+        <div class="card">
+          <h3>Selected store</h3>
+          <div class="details" id="selectedStore">
+            <p>Click a store marker to see its details and get directions.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Nearby stores</h3>
+          <div id="storeList" class="search-list"></div>
+        </div>
+
+        <div class="card">
+          <p class="footer-note">
+            The map uses OpenStreetMap tiles and nearby store data from the public Overpass API.
+            If location permission is denied, a demo point is used so the page still demonstrates the workflow.
+          </p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    const DEFAULT_LOCATION = { lat: 28.6139, lon: 77.2090, label: 'Demo center: New Delhi' };
+    const SEARCH_RADIUS = 5000;
+
+    const appState = {
+      map: null,
+      userMarker: null,
+      storeMarkers: [],
+      currentPoint: DEFAULT_LOCATION,
+      stores: [],
+      selectedId: null
+    };
+
+    const map = L.map('map', { zoomControl: true }).setView([DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lon], 13);
+    appState.map = map;
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    function metersToKm(value) {
+      return (value / 1000).toFixed(1);
+    }
+
+    function haversineKm(a, b) {
+      const R = 6371;
+      const toRad = deg => (deg * Math.PI) / 180;
+      const dLat = toRad(b.lat - a.lat);
+      const dLon = toRad(b.lon - a.lon);
+      const lat1 = toRad(a.lat);
+      const lat2 = toRad(b.lat);
+      const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    }
+
+    function setStatus(message, tone = '') {
+      const node = document.getElementById('statusText');
+      node.textContent = message;
+      node.className = tone ? `status ${tone}` : 'status';
+    }
+
+    function renderSummary(stores) {
+      const summary = document.getElementById('summaryChips');
+      const nearbyCount = stores.length;
+      const categories = new Set(stores.map(item => item.category));
+      summary.innerHTML = '';
+      [
+        `${nearbyCount} nearby stores`,
+        `${categories.size} categories`,
+        `${SEARCH_RADIUS / 1000} km radius`
+      ].forEach(text => {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = text;
+        summary.appendChild(chip);
+      });
+    }
+
+    function renderSelectedStore(store) {
+      const container = document.getElementById('selectedStore');
+      if (!store) {
+        container.innerHTML = '<p>Click a store marker to see its details and get directions.</p>';
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="details">
+          <div class="detail-row"><span>Name</span><span>${store.name}</span></div>
+          <div class="detail-row"><span>Category</span><span>${store.category}</span></div>
+          <div class="detail-row"><span>Distance</span><span>${store.distanceKm.toFixed(1)} km</span></div>
+          <div class="detail-row"><span>Address</span><span>${store.address || 'Not available'}</span></div>
+          <div class="detail-row"><span>Direction</span><span><a href="https://www.google.com/maps/dir/?api=1&destination=${store.lat},${store.lon}" target="_blank" rel="noreferrer">Open route</a></span></div>
+        </div>
+      `;
+    }
+
+    function clearMarkers() {
+      appState.storeMarkers.forEach(marker => marker.remove());
+      appState.storeMarkers = [];
+    }
+
+    function renderStoreList(stores) {
+      const list = document.getElementById('storeList');
+      list.innerHTML = '';
+
+      stores.forEach(store => {
+        const item = document.createElement('div');
+        item.className = 'store-item' + (store.id === appState.selectedId ? ' active' : '');
+        item.innerHTML = `
+          <h4>${store.name}</h4>
+          <div class="meta">${store.category} · ${store.distanceKm.toFixed(1)} km away</div>
+          <div class="meta">${store.address || 'Address unavailable'}</div>
+        `;
+        item.addEventListener('click', () => focusStore(store.id, true));
+        list.appendChild(item);
+      });
+    }
+
+    function createPopupHtml(store) {
+      const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${store.lat},${store.lon}`;
+      const viewUrl = `https://www.openstreetmap.org/?mlat=${store.lat}&mlon=${store.lon}#map=18/${store.lat}/${store.lon}`;
+      return `
+        <div>
+          <div class="popup-title">${store.name}</div>
+          <p class="popup-meta">${store.category} · ${store.distanceKm.toFixed(1)} km away<br/>${store.address || 'Address unavailable'}</p>
+          <div class="popup-actions">
+            <a href="${mapsUrl}" target="_blank" rel="noreferrer">Navigate</a>
+            <a href="${viewUrl}" target="_blank" rel="noreferrer">View map</a>
+          </div>
+        </div>
+      `;
+    }
+
+    function focusStore(id, fromList = false) {
+      const store = appState.stores.find(item => item.id === id);
+      if (!store) return;
+      appState.selectedId = id;
+      renderSelectedStore(store);
+      renderStoreList(appState.stores);
+      map.flyTo([store.lat, store.lon], Math.max(map.getZoom(), 15), { duration: 0.6 });
+      const marker = appState.storeMarkers.find(entry => entry.storeId === id);
+      if (marker) {
+        marker.openPopup();
+      }
+      if (fromList) {
+        marker && marker.openPopup();
+      }
+    }
+
+    function drawStores() {
+      clearMarkers();
+      appState.stores.forEach(store => {
+        const marker = L.marker([store.lat, store.lon], {
+          title: store.name
+        }).addTo(map);
+        marker.storeId = store.id;
+        marker.bindPopup(createPopupHtml(store), { closeButton: true });
+        marker.on('click', () => focusStore(store.id));
+        appState.storeMarkers.push(marker);
+      });
+      renderStoreList(appState.stores);
+      renderSummary(appState.stores);
+      renderSelectedStore(appState.stores[0] || null);
+    }
+
+    async function loadStores(center) {
+      setStatus('Finding nearby stores within 5 km...', '');
+      const query = `
+        [out:json][timeout:25];
+        (
+          node(around:${SEARCH_RADIUS},${center.lat},${center.lon})["shop"];
+          node(around:${SEARCH_RADIUS},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
+          way(around:${SEARCH_RADIUS},${center.lat},${center.lon})["shop"];
+          way(around:${SEARCH_RADIUS},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
+          relation(around:${SEARCH_RADIUS},${center.lat},${center.lon})["shop"];
+          relation(around:${SEARCH_RADIUS},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
+        );
+        out center tags;
+      `;
+
+      try {
+        const response = await fetch('https://overpass-api.de/api/interpreter', {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: query
+        });
+        const data = await response.json();
+        const stores = (data.elements || [])
+          .map((element, index) => {
+            const lat = element.lat || element.center?.lat;
+            const lon = element.lon || element.center?.lon;
+            const name = element.tags?.name || `${element.tags?.amenity || element.tags?.shop || 'Store'} ${index + 1}`;
+            const category = element.tags?.shop || element.tags?.amenity || 'store';
+            const address = [
+              element.tags?.['addr:housenumber'],
+              element.tags?.['addr:street'],
+              element.tags?.['addr:city']
+            ].filter(Boolean).join(', ');
+
+            if (!lat || !lon) return null;
+            return {
+              id: `${element.type}-${element.id}`,
+              name,
+              category,
+              address,
+              lat,
+              lon,
+              distanceKm: haversineKm(center, { lat, lon })
+            };
+          })
+          .filter(Boolean)
+          .filter(store => store.distanceKm <= 5)
+          .sort((a, b) => a.distanceKm - b.distanceKm)
+          .slice(0, 24);
+
+        if (!stores.length) {
+          throw new Error('No nearby stores found.');
+        }
+
+        appState.stores = stores;
+        appState.selectedId = stores[0].id;
+        map.setView([center.lat, center.lon], 13);
+        drawStores();
+        setStatus(`Found ${stores.length} stores near ${center.label || 'your location'}.`, 'good');
+      } catch (error) {
+        const fallback = createDemoStores(center);
+        appState.stores = fallback;
+        appState.selectedId = fallback[0].id;
+        drawStores();
+        setStatus('Live store search was unavailable, so demo markers are shown instead.', 'warn');
+      }
+
+      addUserMarker(center);
+    }
+
+    function createDemoStores(center) {
+      const offsets = [
+        { lat: 0.010, lon: 0.006, name: 'Central Market', category: 'supermarket' },
+        { lat: -0.008, lon: 0.012, name: 'Sunrise Pharmacy', category: 'pharmacy' },
+        { lat: 0.004, lon: -0.013, name: 'Blue Corner Cafe', category: 'cafe' },
+        { lat: -0.015, lon: -0.005, name: 'City Books & Mart', category: 'shop' },
+        { lat: 0.018, lon: -0.008, name: 'Neighborhood Fresh', category: 'grocery' }
+      ];
+
+      return offsets.map((item, index) => {
+        const lat = center.lat + item.lat;
+        const lon = center.lon + item.lon;
+        return {
+          id: `demo-${index}`,
+          name: item.name,
+          category: item.category,
+          address: 'Demo marker generated for preview',
+          lat,
+          lon,
+          distanceKm: haversineKm(center, { lat, lon })
+        };
+      }).sort((a, b) => a.distanceKm - b.distanceKm);
+    }
+
+    function addUserMarker(center) {
+      if (appState.userMarker) {
+        appState.userMarker.remove();
+      }
+
+      appState.userMarker = L.circleMarker([center.lat, center.lon], {
+        radius: 10,
+        color: '#67d5ff',
+        fillColor: '#67d5ff',
+        fillOpacity: 0.9,
+        weight: 3
+      }).addTo(map).bindPopup(`<strong>You are here</strong><br/>${center.label || 'Current location'}`);
+    }
+
+    async function getCurrentLocation() {
+      if (!navigator.geolocation) {
+        setStatus('Geolocation is not available in this browser. Showing the demo location.', 'warn');
+        loadStores(DEFAULT_LOCATION);
+        return;
+      }
+
+      setStatus('Requesting location access...', '');
+      navigator.geolocation.getCurrentPosition(
+        position => {
+          const center = {
+            lat: position.coords.latitude,
+            lon: position.coords.longitude,
+            label: 'Your current location'
+          };
+          appState.currentPoint = center;
+          loadStores(center);
+        },
+        () => {
+          setStatus('Location access was declined. Showing the demo location instead.', 'warn');
+          loadStores(DEFAULT_LOCATION);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }
+      );
+    }
+
+    document.getElementById('locateBtn').addEventListener('click', getCurrentLocation);
+    document.getElementById('useDemoBtn').addEventListener('click', () => {
+      loadStores(DEFAULT_LOCATION);
+    });
+
+    loadStores(DEFAULT_LOCATION);
+  </script>
+</body>
+</html>
