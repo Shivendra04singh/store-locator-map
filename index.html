@@ -90,6 +90,49 @@
       justify-content: flex-end;
     }
 
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .field {
+      display: grid;
+      gap: 8px;
+    }
+
+    .field label {
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .field input,
+    .field select {
+      width: 100%;
+      min-height: 42px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(15, 24, 43, 0.8);
+      color: var(--text);
+      padding: 0 12px;
+      font: inherit;
+      outline: none;
+    }
+
+    .field input:focus,
+    .field select:focus {
+      border-color: rgba(103, 213, 255, 0.55);
+      box-shadow: 0 0 0 3px rgba(103, 213, 255, 0.12);
+    }
+
+    .field small {
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.4;
+    }
+
     .button {
       display: inline-flex;
       align-items: center;
@@ -333,6 +376,8 @@
         <span>Find stores within 5 km of the user and open directions instantly.</span>
       </div>
       <div class="toolbar">
+        <a class="button secondary" href="https://github.com/Shivendra04singh/store-locator-map" target="_blank" rel="noreferrer">GitHub Repo</a>
+        <a class="button secondary" href="https://shivendra04singh.github.io/portfolio/" target="_blank" rel="noreferrer">Back to Portfolio</a>
         <button class="button secondary" id="useDemoBtn">Use demo location</button>
         <button class="button primary" id="locateBtn">Use my location</button>
       </div>
@@ -346,6 +391,33 @@
           <h2>Live status</h2>
           <p id="statusText" class="status">Waiting for a location so we can load nearby stores.</p>
           <div class="chips" id="summaryChips"></div>
+        </div>
+
+        <div class="card">
+          <h3>Search controls</h3>
+          <div class="filters">
+            <div class="field">
+              <label for="radiusInput">Search radius</label>
+              <input id="radiusInput" type="number" min="1" step="1" value="5" />
+              <small>Change the radius in kilometers.</small>
+            </div>
+            <div class="field">
+              <label for="categorySelect">Category</label>
+              <select id="categorySelect">
+                <option value="all">All categories</option>
+                <option value="supermarket">Supermarket</option>
+                <option value="pharmacy">Pharmacy</option>
+                <option value="bakery">Bakery</option>
+                <option value="bank">Bank</option>
+                <option value="cafe">Cafe</option>
+                <option value="restaurant">Restaurant</option>
+                <option value="fuel">Fuel</option>
+                <option value="shop">Shop</option>
+              </select>
+              <small>Filter the list and markers by store type.</small>
+            </div>
+          </div>
+          <button class="button primary" id="applyFiltersBtn">Apply filters</button>
         </div>
 
         <div class="card">
@@ -373,7 +445,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script>
     const DEFAULT_LOCATION = { lat: 28.6139, lon: 77.2090, label: 'Demo center: New Delhi' };
-    const SEARCH_RADIUS = 5000;
+    const DEFAULT_RADIUS_KM = 5;
 
     const appState = {
       map: null,
@@ -381,7 +453,9 @@
       storeMarkers: [],
       currentPoint: DEFAULT_LOCATION,
       stores: [],
-      selectedId: null
+      selectedId: null,
+      radiusKm: DEFAULT_RADIUS_KM,
+      category: 'all'
     };
 
     const map = L.map('map', { zoomControl: true }).setView([DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lon], 13);
@@ -391,10 +465,6 @@
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
-
-    function metersToKm(value) {
-      return (value / 1000).toFixed(1);
-    }
 
     function haversineKm(a, b) {
       const R = 6371;
@@ -423,7 +493,8 @@
       [
         `${nearbyCount} nearby stores`,
         `${categories.size} categories`,
-        `${SEARCH_RADIUS / 1000} km radius`
+        `${appState.radiusKm} km radius`,
+        appState.category === 'all' ? 'all categories' : appState.category
       ].forEach(text => {
         const chip = document.createElement('span');
         chip.className = 'chip';
@@ -487,6 +558,15 @@
       `;
     }
 
+    function matchesCategory(store, category) {
+      if (category === 'all') return true;
+      return store.category.toLowerCase().includes(category.toLowerCase());
+    }
+
+    function getRadiusMeters() {
+      return Math.max(1, Number(appState.radiusKm) || DEFAULT_RADIUS_KM) * 1000;
+    }
+
     function focusStore(id, fromList = false) {
       const store = appState.stores.find(item => item.id === id);
       if (!store) return;
@@ -520,16 +600,19 @@
     }
 
     async function loadStores(center) {
-      setStatus('Finding nearby stores within 5 km...', '');
+      const radiusMeters = getRadiusMeters();
+      const selectedCategory = appState.category;
+      const categoryText = selectedCategory === 'all' ? 'all categories' : selectedCategory;
+      setStatus(`Finding nearby ${categoryText} stores within ${appState.radiusKm} km...`, '');
       const query = `
         [out:json][timeout:25];
         (
-          node(around:${SEARCH_RADIUS},${center.lat},${center.lon})["shop"];
-          node(around:${SEARCH_RADIUS},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
-          way(around:${SEARCH_RADIUS},${center.lat},${center.lon})["shop"];
-          way(around:${SEARCH_RADIUS},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
-          relation(around:${SEARCH_RADIUS},${center.lat},${center.lon})["shop"];
-          relation(around:${SEARCH_RADIUS},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
+          node(around:${radiusMeters},${center.lat},${center.lon})["shop"];
+          node(around:${radiusMeters},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
+          way(around:${radiusMeters},${center.lat},${center.lon})["shop"];
+          way(around:${radiusMeters},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
+          relation(around:${radiusMeters},${center.lat},${center.lon})["shop"];
+          relation(around:${radiusMeters},${center.lat},${center.lon})["amenity"~"supermarket|pharmacy|bakery|bank|cafe|restaurant|fuel"];
         );
         out center tags;
       `;
@@ -545,8 +628,8 @@
           .map((element, index) => {
             const lat = element.lat || element.center?.lat;
             const lon = element.lon || element.center?.lon;
-            const name = element.tags?.name || `${element.tags?.amenity || element.tags?.shop || 'Store'} ${index + 1}`;
-            const category = element.tags?.shop || element.tags?.amenity || 'store';
+            const category = (element.tags?.shop || element.tags?.amenity || 'store').toLowerCase();
+            const name = element.tags?.name || `${category} ${index + 1}`;
             const address = [
               element.tags?.['addr:housenumber'],
               element.tags?.['addr:street'],
@@ -565,7 +648,8 @@
             };
           })
           .filter(Boolean)
-          .filter(store => store.distanceKm <= 5)
+          .filter(store => store.distanceKm <= appState.radiusKm)
+          .filter(store => matchesCategory(store, selectedCategory))
           .sort((a, b) => a.distanceKm - b.distanceKm)
           .slice(0, 24);
 
@@ -580,8 +664,8 @@
         setStatus(`Found ${stores.length} stores near ${center.label || 'your location'}.`, 'good');
       } catch (error) {
         const fallback = createDemoStores(center);
-        appState.stores = fallback;
-        appState.selectedId = fallback[0].id;
+        appState.stores = fallback.filter(store => store.distanceKm <= appState.radiusKm).filter(store => matchesCategory(store, selectedCategory));
+        appState.selectedId = appState.stores[0]?.id || null;
         drawStores();
         setStatus('Live store search was unavailable, so demo markers are shown instead.', 'warn');
       }
@@ -656,6 +740,12 @@
     document.getElementById('locateBtn').addEventListener('click', getCurrentLocation);
     document.getElementById('useDemoBtn').addEventListener('click', () => {
       loadStores(DEFAULT_LOCATION);
+    });
+    document.getElementById('applyFiltersBtn').addEventListener('click', () => {
+      const radiusValue = Number(document.getElementById('radiusInput').value);
+      appState.radiusKm = Number.isFinite(radiusValue) && radiusValue > 0 ? radiusValue : DEFAULT_RADIUS_KM;
+      appState.category = document.getElementById('categorySelect').value;
+      loadStores(appState.currentPoint || DEFAULT_LOCATION);
     });
 
     loadStores(DEFAULT_LOCATION);
